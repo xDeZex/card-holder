@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Badge holder renders</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; background: #f4f5f7; color: #1c2533; }
+  h1 { font-size: 1.4rem; margin-bottom: 0.25rem; }
+  h2 { font-size: 1.1rem; margin: 2rem 0 0.75rem; }
+  p.note { margin-top: 0; color: #55606f; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.25rem; }
+  figure { margin: 0; background: #fff; border: 1px solid #d9dde3; border-radius: 8px; padding: 0.75rem; }
+  figure img { width: 100%; max-height: 520px; object-fit: contain; display: block; cursor: zoom-in; }
+  figcaption { margin-top: 0.5rem; font-size: 0.95rem; }
+  figcaption strong { display: block; }
+  dialog { border: none; padding: 0; max-width: 95vw; max-height: 95vh; }
+  dialog img { max-width: 95vw; max-height: 95vh; display: block; cursor: zoom-out; }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.75); }
+</style>
+</head>
+<body>
+<h1>Badge holder: 3 cards and a YubiKey 5 NFC FIPS</h1>
+<p class="note">Wireframe renders, 57.8 × 124.6 × 5.8 mm, single printed part. Click an image to enlarge. Views named "top" look at the front face of the holder.</p>
+
+<div id="sections"></div>
+
+<dialog id="viewer"><img alt=""></dialog>
+<script>
+  const groups = [
+    ["With cards and YubiKey in place", [
+      ["assembly_top.png", "Front face", "Displayed card in the open front; YubiKey crosswise in the footer."],
+      ["assembly_isometric.png", "Isometric", ""],
+      ["assembly_front.png", "Front edge", ""],
+      ["assembly_back.png", "Back edge", ""],
+      ["assembly_side.png", "Side edge", ""],
+    ]],
+    ["Holder alone", [
+      ["holder_top.png", "Front face", "Keyring lug at the top, card latch below it, thumb hole in the floor, YubiKey seat at the bottom."],
+      ["holder_isometric.png", "Isometric", ""],
+      ["holder_front.png", "Front edge", ""],
+      ["holder_back.png", "Back edge", ""],
+      ["holder_side.png", "Side edge", ""],
+    ]],
+    ["Sections through the card pocket", [
+      ["section_centre_yz_loaded.png", "Lengthwise, centre, loaded", "Three cards under the bottom lip and behind the latch bump; YubiKey enclosed in the footer."],
+      ["section_centre_yz.png", "Lengthwise, centre, empty", ""],
+      ["section_card_pocket_lips_xz_loaded.png", "Across the side lips, loaded", ""],
+      ["section_card_pocket_lips_xz.png", "Across the side lips, empty", ""],
+    ]],
+    ["Sections through the YubiKey seat", [
+      ["section_key_seat_xz_loaded.png", "Across the seat, loaded", ""],
+      ["section_key_seat_xz.png", "Across the seat, empty", ""],
+      ["section_key_seat_xy.png", "In plane, showing the hook arm", ""],
+      ["section_key_band_yz.png", "Through the bridged band over the tongue", ""],
+    ]],
+  ];
+
+  const root = document.getElementById("sections");
+  for (const [title, items] of groups) {
+    const heading = document.createElement("h2");
+    heading.textContent = title;
+    const grid = document.createElement("div");
+    grid.className = "grid";
+    for (const [file, name, text] of items) {
+      const figure = document.createElement("figure");
+      const img = document.createElement("img");
+      img.src = "renders/" + file;
+      img.alt = title + ": " + name;
+      img.loading = "lazy";
+      const caption = document.createElement("figcaption");
+      const strong = document.createElement("strong");
+      strong.textContent = name;
+      caption.append(strong, text);
+      figure.append(img, caption);
+      grid.append(figure);
+    }
+    root.append(heading, grid);
+  }
+
+  const viewer = document.getElementById("viewer");
+  const big = viewer.querySelector("img");
+  root.addEventListener("click", (event) => {
+    if (event.target.tagName !== "IMG") return;
+    big.src = event.target.src;
+    big.alt = event.target.alt;
+    viewer.showModal();
+  });
+  viewer.addEventListener("click", () => viewer.close());
+</script>
+</body>
+</html>
