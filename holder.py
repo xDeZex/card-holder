@@ -1,219 +1,221 @@
-from build123d import (
-    Align,
-    Axis,
-    Box,
-    Circle,
-    Cylinder,
-    Part,
-    Plane,
-    Polygon,
-    Pos,
-    Rectangle,
-    SlotOverall,
-    extrude,
-    chamfer,
-    fillet,
-)
+from math import radians, tan
+
+from build123d import Align, Axis, Box, Cylinder, Part, Polygon, Pos, extrude
 
 import reference as ref
 
-CARD_COUNT = 3
 CARD_WIDTH = ref.ID1_LENGTH_Y_MM
 CARD_HEIGHT = ref.ID1_WIDTH_X_MM
 CARD_THICKNESS = ref.ID1_THICKNESS_Z_MM
-CARD_CLEARANCE_SIDE = 0.3
-CARD_CLEARANCE_BOTTOM = 0.3
-CARD_CLEARANCE_TOP = 0.5
+CARD_CORNER_RADIUS = ref.ID1_CORNER_RADIUS_MM
+STORED_CARD_COUNT = 2
+CARD_CLEARANCE_SLIDE_END = 0.3
+CARD_CLEARANCE_EDGE = 0.3
 CARD_CLEARANCE_Z = 0.4
+CARD_ELASTIC_MODULUS_MPA = 3000.0
+CARD_YIELD_STRAIN = 0.015
 
 KEY_WIDTH = ref.YUBIKEY_OVERALL_WIDTH_X_MM
 KEY_LENGTH = ref.YUBIKEY_OVERALL_LENGTH_Y_MM
 KEY_THICKNESS = ref.YUBIKEY_OVERALL_THICKNESS_Z_MM
-KEY_TONGUE_LENGTH_ESTIMATE = ref.YUBIKEY_USB_LENGTH_Y_ESTIMATE_MM
-KEY_CORNER_RADIUS_ESTIMATE = ref.YUBIKEY_BODY_CORNER_RADIUS_ESTIMATE_MM
 KEY_CLEARANCE_SIDE = 0.25
 KEY_CLEARANCE_END = 0.3
 KEY_CLEARANCE_Z = 0.35
+KEY_PUSH_HOLE_DIAMETER = 10.0
+KEY_PUSH_HOLE_FROM_FREE_END = 14.0
+KEY_PUSH_HOLE_FROM_UPPER_EDGE = 6.5
 
-FLOOR = 0.8
-SIDE_WALL = 1.6
-DIVIDER_WALL = 1.6
-BOTTOM_WALL = 1.2
+BACK_SKIN = 0.8
+LIP_THICKNESS = 1.0
 LIP_OVERHANG = 1.5
-LIP_TIP = 0.8
-LIP_FREE_TOP_LENGTH = 8.0
-TOP_BAR_HEIGHT = 3.0
-TOP_BAR_THICKNESS = 2.4
+LIP_CORNER_GUSSET = 3.0
+END_STOP_WALL = 1.6
+BOTTOM_WALL = 1.6
+FOOTER_DIVIDER_WALL = 1.2
+TOP_WALL = 2.4
 
-LATCH_LENGTH = 25.0
-LATCH_WIDTH = 12.0
-LATCH_SLOT = 0.6
-LATCH_BUMP_HEIGHT = 3.4
-LATCH_BUMP_FLAT = 0.8
-LATCH_RAMP_LENGTH = 2.5
-CORNER_RADIUS = 3.0
-FRONT_EDGE_CHAMFER = 0.4
+DISPLAY_BUMP_HEIGHT = 0.9
+DISPLAY_FREE_LENGTH = 22.0
+STORED_BUMP_HEIGHT = 1.6
+STORED_FREE_LENGTH = 25.0
+MOUTH_SILL = 2.8
+BUMP_LAND = 0.4
+BUMP_ENTRY_START = 0.2
+BUMP_EXIT_ANGLE_DEG = 60.0
+BUMP_SPAN = 16.0
+BUMP_FROM_POCKET_END = 5.0
+THUMB_NOTCH_DEPTH = 12.0
 
-ARM_LENGTH = 26.0
-ARM_THICKNESS = BOTTOM_WALL
-ARM_FLOOR_GAP = 0.6
-HOOK_PROTRUSION = 2.5
-HOOK_FLAT = 0.6
-HOOK_FLOOR_GAP = 0.5
-RELEASE_TAB_LENGTH = 4.0
-RELEASE_TAB_HEIGHT = 1.0
-KEY_BODY_BAND_MARGIN = 0.9
+RING_WIRE_DIAMETER = 2.0
+RING_AXIAL_THICKNESS = 2 * RING_WIRE_DIAMETER
+RING_OUTER_DIAMETER = 25.0
+RING_HOLE_DIAMETER = 4.6
+RING_HOLE_MATERIAL_ABOVE = 3.0
+RING_HOLE_ABOVE_BODY = 0.9
+LUG_TOP_WIDTH = 6.0
+PRINT_OVERHANG_ANGLE_DEG = 45.0
 
-KEYRING_HOLE_DIAMETER = 5.0
-KEYRING_HOLE_MATERIAL = 3.5
-LUG_HOLE_ABOVE_BAR = 0.5
+EDGE_CHAMFER = 2.0
 
-THUMB_SLOT_WIDTH = 20.0
-THUMB_SLOT_HEIGHT = 30.0
-THUMB_SLOT_CENTRE_FROM_BOTTOM = 32.0
+STORED_Z0 = LIP_THICKNESS
+STORED_Z1 = STORED_Z0 + STORED_CARD_COUNT * CARD_THICKNESS + CARD_CLEARANCE_Z
+KEY_Z0 = BACK_SKIN
+DISPLAY_Z0 = KEY_Z0 + KEY_THICKNESS + KEY_CLEARANCE_Z
+DISPLAY_Z1 = DISPLAY_Z0 + CARD_THICKNESS + CARD_CLEARANCE_Z
+THICKNESS = DISPLAY_Z1 + LIP_THICKNESS
+DIVIDER = DISPLAY_Z0 - STORED_Z1
 
-STACK = CARD_COUNT * CARD_THICKNESS
-POCKET_WIDTH = CARD_WIDTH + 2 * CARD_CLEARANCE_SIDE
-LATCH_ZONE = CARD_CLEARANCE_TOP + LATCH_BUMP_FLAT + LATCH_RAMP_LENGTH + LATCH_SLOT
-POCKET_HEIGHT = CARD_HEIGHT + CARD_CLEARANCE_BOTTOM + LATCH_ZONE
-LIP_UNDERSIDE_Z = FLOOR + STACK + CARD_CLEARANCE_Z
-THICKNESS = LIP_UNDERSIDE_Z + LIP_OVERHANG + LIP_TIP
-WIDTH = POCKET_WIDTH + 2 * SIDE_WALL
+POCKET_HALF = CARD_WIDTH / 2 + CARD_CLEARANCE_SLIDE_END
+MOUTH_X = -POCKET_HALF
+STOP_X = POCKET_HALF
+X_MIN = MOUTH_X - MOUTH_SILL
+X_MAX = STOP_X + END_STOP_WALL
+WIDTH = X_MAX - X_MIN
+X_CENTRE = (X_MIN + X_MAX) / 2
+POCKET_HEIGHT = CARD_HEIGHT + 2 * CARD_CLEARANCE_EDGE
 
-KEY_POCKET_WIDTH = KEY_WIDTH + 2 * KEY_CLEARANCE_SIDE
 KEY_POCKET_Y0 = BOTTOM_WALL
-KEY_POCKET_Y1 = KEY_POCKET_Y0 + KEY_POCKET_WIDTH
-KEY_CEILING_Z = FLOOR + KEY_THICKNESS + KEY_CLEARANCE_Z
-KEY_CEILING = THICKNESS - KEY_CEILING_Z
-FOOTER_HEIGHT = KEY_POCKET_Y1 + DIVIDER_WALL
+KEY_POCKET_Y1 = KEY_POCKET_Y0 + KEY_WIDTH + 2 * KEY_CLEARANCE_SIDE
+KEY_POCKET_HALF = KEY_LENGTH / 2 + KEY_CLEARANCE_END
+DISPLAY_Y0 = BOTTOM_WALL
+DISPLAY_Y1 = DISPLAY_Y0 + POCKET_HEIGHT
+STORED_Y0 = KEY_POCKET_Y1 + FOOTER_DIVIDER_WALL
+STORED_Y1 = STORED_Y0 + POCKET_HEIGHT
+HEIGHT = STORED_Y1 + TOP_WALL
+SCALLOP_Y = (STORED_Y0 + DISPLAY_Y1) / 2
+KEY_PUSH_X = -KEY_POCKET_HALF + KEY_CLEARANCE_END + KEY_PUSH_HOLE_FROM_FREE_END
+KEY_PUSH_Y = KEY_POCKET_Y1 - KEY_CLEARANCE_SIDE - KEY_PUSH_HOLE_FROM_UPPER_EDGE
 
-POCKET_Y0 = FOOTER_HEIGHT
-POCKET_Y1 = POCKET_Y0 + POCKET_HEIGHT
-BODY_HEIGHT = POCKET_Y1 + TOP_BAR_HEIGHT
-LATCH_TIP_Y = POCKET_Y1 - LATCH_SLOT
-LATCH_FACE_Y = POCKET_Y0 + CARD_CLEARANCE_BOTTOM + CARD_HEIGHT + CARD_CLEARANCE_TOP
-LATCH_ROOT_Y = LATCH_TIP_Y - LATCH_LENGTH
-LATCH_TOP_Z = FLOOR + LATCH_BUMP_HEIGHT
-CARD_FRONTMOST_BOTTOM_Z = LIP_UNDERSIDE_Z + CARD_CLEARANCE_SIDE - CARD_THICKNESS
-LATCH_OVERLAP_MIN = LATCH_TOP_Z - CARD_FRONTMOST_BOTTOM_Z
-LUG_RADIUS = KEYRING_HOLE_DIAMETER / 2 + KEYRING_HOLE_MATERIAL
-LUG_HOLE_Y = BODY_HEIGHT + LUG_HOLE_ABOVE_BAR + KEYRING_HOLE_DIAMETER / 2
-LUG_THICKNESS = TOP_BAR_THICKNESS
+LUG_HEIGHT = RING_HOLE_ABOVE_BODY + RING_HOLE_DIAMETER + RING_HOLE_MATERIAL_ABOVE
+LUG_FLANK = LUG_HEIGHT * tan(radians(PRINT_OVERHANG_ANGLE_DEG))
+RING_HOLE_Y = HEIGHT + RING_HOLE_ABOVE_BODY + RING_HOLE_DIAMETER / 2
+RING_HOLE_Z = THICKNESS / 2
+RING_HOLE_SIDE_MATERIAL = (THICKNESS - RING_HOLE_DIAMETER) / 2
 
-HOOK_LENGTH = HOOK_FLAT + HOOK_PROTRUSION
-HOOK_FACE_X = WIDTH / 2 - HOOK_LENGTH
-KEY_FREE_END_X = HOOK_FACE_X - KEY_CLEARANCE_END
-KEY_TONGUE_TIP_X = KEY_FREE_END_X - KEY_LENGTH
-KEY_POCKET_X0 = KEY_TONGUE_TIP_X - KEY_CLEARANCE_END
-KEY_STEP_X = KEY_TONGUE_TIP_X + KEY_TONGUE_LENGTH_ESTIMATE
-ARM_ROOT_X = WIDTH / 2 - ARM_LENGTH
-KEY_BAND_END_X = ARM_ROOT_X - KEY_BODY_BAND_MARGIN
-KEY_BODY_BAND = KEY_BAND_END_X - KEY_STEP_X
-HOOK_ENGAGEMENT_MIN = HOOK_PROTRUSION - 2 * KEY_CLEARANCE_SIDE - KEY_CORNER_RADIUS_ESTIMATE
-
-LOW = (Align.CENTER, Align.MIN, Align.MIN)
+BUMP_EXIT_RUN_PER_HEIGHT = 1 / tan(radians(BUMP_EXIT_ANGLE_DEG))
+DISPLAY_BUMP_OVERLAP_MIN = DISPLAY_BUMP_HEIGHT - CARD_CLEARANCE_Z
+STORED_BUMP_OVERLAP_MIN = STORED_BUMP_HEIGHT - (STORED_Z1 - STORED_Z0 - CARD_THICKNESS)
 
 
 def box(x0, x1, y0, y1, z0, z1):
     return Pos(x0, y0, z0) * Box(x1 - x0, y1 - y0, z1 - z0, align=(Align.MIN,) * 3)
 
 
-def outline():
-    sketch = Pos(0, BODY_HEIGHT / 2) * Rectangle(WIDTH, BODY_HEIGHT)
-    corners = [v for v in sketch.vertices() if not (v.X > 0 and v.Y < 1)]
-    return fillet(corners, CORNER_RADIUS)
+def prism(points, z0, z1):
+    return Pos(0, 0, z0) * extrude(Polygon(*points, align=None), amount=z1 - z0, dir=(0, 0, 1))
 
 
-def side_lip(sign):
-    wall = sign * POCKET_WIDTH / 2
-    tip = wall - sign * LIP_OVERHANG
-    profile = Plane.XZ * Polygon(
-        (wall, LIP_UNDERSIDE_Z),
-        (tip, LIP_UNDERSIDE_Z + LIP_OVERHANG),
-        (tip, THICKNESS),
-        (wall, THICKNESS),
+def lip(wall_y, direction, free_length, z0, z1):
+    start = MOUTH_X + free_length
+    tip = wall_y + direction * LIP_OVERHANG
+    corner = wall_y + direction * (LIP_OVERHANG + LIP_CORNER_GUSSET)
+    points = [
+        (start, wall_y),
+        (start + LIP_OVERHANG, tip),
+        (STOP_X - LIP_CORNER_GUSSET, tip),
+        (STOP_X, corner),
+        (X_MAX, corner),
+        (X_MAX, wall_y),
+    ]
+    return prism(points, z0, z1)
+
+
+def end_stop(wall_y, direction, z0, z1):
+    corner = wall_y + direction * (LIP_OVERHANG + LIP_CORNER_GUSSET)
+    return box(STOP_X, X_MAX, min(wall_y, corner), max(wall_y, corner), z0, z1)
+
+
+def bump(base_z, direction, height, y0, y1):
+    top = base_z + direction * height
+    crest_x = MOUTH_X - height * BUMP_EXIT_RUN_PER_HEIGHT
+    profile = Polygon(
+        (X_MIN, base_z),
+        (X_MIN, base_z + direction * BUMP_ENTRY_START),
+        (crest_x - BUMP_LAND, top),
+        (crest_x, top),
+        (MOUTH_X, base_z),
         align=None,
     )
-    length = POCKET_HEIGHT - LIP_FREE_TOP_LENGTH
-    return Pos(0, POCKET_Y0, 0) * extrude(profile, amount=length, dir=(0, 1, 0))
+    return extrude(profile, amount=y1 - y0, dir=(0, 0, 1)).rotate(Axis.X, 90).translate((0, y1, 0))
 
 
-def bottom_lip():
-    profile = Plane.YZ * Polygon(
-        (POCKET_Y0, LIP_UNDERSIDE_Z),
-        (POCKET_Y0 + LIP_OVERHANG, LIP_UNDERSIDE_Z + LIP_OVERHANG),
-        (POCKET_Y0 + LIP_OVERHANG, THICKNESS),
-        (POCKET_Y0, THICKNESS),
-        align=None,
-    )
-    return extrude(profile, amount=POCKET_WIDTH / 2, both=True)
+def bumps(base_z, direction, height, pocket_y0, pocket_y1):
+    low = pocket_y0 + BUMP_FROM_POCKET_END
+    high = pocket_y1 - BUMP_FROM_POCKET_END
+    return bump(base_z, direction, height, low, low + BUMP_SPAN) + bump(base_z, direction, height, high - BUMP_SPAN, high)
 
 
-def latch_bump():
-    profile = Plane.YZ * Polygon(
-        (LATCH_FACE_Y, FLOOR),
-        (LATCH_FACE_Y, LATCH_TOP_Z),
-        (LATCH_FACE_Y + LATCH_BUMP_FLAT, LATCH_TOP_Z),
-        (LATCH_TIP_Y, FLOOR),
-        align=None,
-    )
-    return extrude(profile, amount=LATCH_WIDTH / 2, both=True)
+def lug():
+    points = [
+        (X_CENTRE - LUG_TOP_WIDTH / 2 - LUG_FLANK, HEIGHT),
+        (X_CENTRE - LUG_TOP_WIDTH / 2, HEIGHT + LUG_HEIGHT),
+        (X_CENTRE + LUG_TOP_WIDTH / 2, HEIGHT + LUG_HEIGHT),
+        (X_CENTRE + LUG_TOP_WIDTH / 2, HEIGHT),
+    ]
+    return prism(points, 0, THICKNESS)
 
 
-def latch_slots():
-    outer = LATCH_WIDTH / 2 + LATCH_SLOT
-    cut = box(-outer, outer, LATCH_ROOT_Y, POCKET_Y1, 0, FLOOR)
-    return cut - box(-LATCH_WIDTH / 2, LATCH_WIDTH / 2, LATCH_ROOT_Y, LATCH_TIP_Y, 0, FLOOR)
+def ring_hole():
+    hole = Cylinder(RING_HOLE_DIAMETER / 2, WIDTH).rotate(Axis.Y, 90)
+    return hole.translate((X_CENTRE, RING_HOLE_Y, RING_HOLE_Z))
 
 
-def hook():
-    y = ARM_THICKNESS
-    sketch = Polygon(
-        (HOOK_FACE_X, y),
-        (HOOK_FACE_X, y + HOOK_PROTRUSION),
-        (HOOK_FACE_X + HOOK_FLAT, y + HOOK_PROTRUSION),
-        (WIDTH / 2, y),
-        align=None,
-    )
-    return extrude(sketch, amount=THICKNESS, dir=(0, 0, 1))
+def thumb_notch():
+    d = THUMB_NOTCH_DEPTH
+    return prism([(X_MIN, SCALLOP_Y - d), (X_MIN + d, SCALLOP_Y), (X_MIN, SCALLOP_Y + d)], STORED_Z1, DISPLAY_Z0)
+
+
+def corner_chamfers():
+    cuts = []
+    for x, sx in ((X_MIN, -1), (X_MAX, 1)):
+        for y, sy in ((0, 1), (HEIGHT, -1)):
+            cuts.append(prism([(x, y), (x - sx * EDGE_CHAMFER, y), (x, y + sy * EDGE_CHAMFER)], 0, THICKNESS))
+    return cuts[0] + cuts[1] + cuts[2] + cuts[3]
 
 
 def build_holder() -> Part:
-    half = POCKET_WIDTH / 2
-    body = extrude(outline(), amount=THICKNESS)
-    body = chamfer(body.edges().group_by(Axis.Z)[-1], FRONT_EDGE_CHAMFER)
-    lug = extrude(
-        Pos(0, LUG_HOLE_Y) * Circle(LUG_RADIUS)
-        + Pos(0, (BODY_HEIGHT - 1 + LUG_HOLE_Y) / 2) * Rectangle(2 * LUG_RADIUS, LUG_HOLE_Y - BODY_HEIGHT + 1),
-        amount=LUG_THICKNESS,
-    )
-    body += lug
-    body -= box(-half, half, POCKET_Y0, POCKET_Y1, FLOOR, THICKNESS)
-    body -= box(-half, half, POCKET_Y1, BODY_HEIGHT, TOP_BAR_THICKNESS, THICKNESS)
-    body += side_lip(1) + side_lip(-1) + bottom_lip()
-    body -= latch_slots()
-    body += latch_bump()
-    body -= box(KEY_POCKET_X0, WIDTH / 2, KEY_POCKET_Y0, KEY_POCKET_Y1, FLOOR, KEY_CEILING_Z)
-    body -= box(KEY_BAND_END_X, WIDTH / 2, KEY_POCKET_Y0, KEY_POCKET_Y1, FLOOR, THICKNESS)
-    body -= box(ARM_ROOT_X, WIDTH / 2, ARM_THICKNESS, ARM_THICKNESS + ARM_FLOOR_GAP, 0, THICKNESS)
-    body -= box(
-        HOOK_FACE_X - HOOK_FLOOR_GAP, WIDTH / 2,
-        ARM_THICKNESS, ARM_THICKNESS + HOOK_PROTRUSION + HOOK_FLOOR_GAP, 0, FLOOR,
-    )
-    body += hook()
-    body += box(WIDTH / 2 - RELEASE_TAB_LENGTH, WIDTH / 2, -RELEASE_TAB_HEIGHT, 0, 0, THICKNESS)
-    body -= Pos(0, LUG_HOLE_Y, 0) * Cylinder(KEYRING_HOLE_DIAMETER / 2, LUG_THICKNESS, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    thumb_y = POCKET_Y0 + THUMB_SLOT_CENTRE_FROM_BOTTOM
-    body -= extrude(Pos(0, thumb_y) * SlotOverall(THUMB_SLOT_HEIGHT, THUMB_SLOT_WIDTH, rotation=90), amount=FLOOR)
+    body = box(X_MIN, X_MAX, 0, HEIGHT, STORED_Z1, DISPLAY_Z0)
+    body += box(X_MIN, X_MAX, 0, STORED_Y0, 0, DISPLAY_Z0)
+    body += box(X_MIN, X_MAX, 0, DISPLAY_Y0, DISPLAY_Z0, THICKNESS)
+    body += box(X_MIN, X_MAX, DISPLAY_Y1, HEIGHT, DISPLAY_Z0, THICKNESS)
+    body += box(X_MIN, X_MAX, STORED_Y1, HEIGHT, 0, STORED_Z1)
+    body += lip(DISPLAY_Y0, 1, DISPLAY_FREE_LENGTH, DISPLAY_Z1, THICKNESS)
+    body += lip(DISPLAY_Y1, -1, DISPLAY_FREE_LENGTH, DISPLAY_Z1, THICKNESS)
+    body += lip(STORED_Y0, 1, STORED_FREE_LENGTH, 0, STORED_Z0)
+    body += lip(STORED_Y1, -1, STORED_FREE_LENGTH, 0, STORED_Z0)
+    body += end_stop(DISPLAY_Y0, 1, DISPLAY_Z0, THICKNESS) + end_stop(DISPLAY_Y1, -1, DISPLAY_Z0, THICKNESS)
+    body += end_stop(STORED_Y0, 1, 0, STORED_Z1) + end_stop(STORED_Y1, -1, 0, STORED_Z1)
+    body += bumps(DISPLAY_Z0, 1, DISPLAY_BUMP_HEIGHT, DISPLAY_Y0, DISPLAY_Y1)
+    body += bumps(STORED_Z1, -1, STORED_BUMP_HEIGHT, STORED_Y0, STORED_Y1)
+    body += lug()
+    body -= corner_chamfers()
+    body -= box(-KEY_POCKET_HALF, KEY_POCKET_HALF, KEY_POCKET_Y0, KEY_POCKET_Y1, KEY_Z0, DISPLAY_Z0)
+    body -= Pos(KEY_PUSH_X, KEY_PUSH_Y, 0) * Cylinder(KEY_PUSH_HOLE_DIAMETER / 2, KEY_Z0, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    body -= thumb_notch()
+    body -= ring_hole()
     return body
 
 
+def portrait_card() -> Part:
+    return ref.id1_card_centered_xy_bottom_z0().rotate(Axis.Z, 90)
+
+
+def displayed_card() -> Part:
+    return portrait_card().translate((0, DISPLAY_Y0 + CARD_CLEARANCE_EDGE + CARD_HEIGHT / 2, DISPLAY_Z0))
+
+
+def stored_cards() -> list[Part]:
+    y = STORED_Y0 + CARD_CLEARANCE_EDGE + CARD_HEIGHT / 2
+    return [
+        portrait_card().translate((0, y, STORED_Z1 - (index + 1) * CARD_THICKNESS))
+        for index in range(STORED_CARD_COUNT)
+    ]
+
+
 def seated_cards() -> list[Part]:
-    card = ref.id1_card_centered_xy_bottom_z0().rotate(Axis.Z, 90)
-    y = POCKET_Y0 + CARD_CLEARANCE_BOTTOM + CARD_HEIGHT / 2
-    return [card.translate((0, y, FLOOR + index * CARD_THICKNESS)) for index in range(CARD_COUNT)]
+    return [*stored_cards(), displayed_card()]
 
 
 def seated_key() -> Part:
-    key = ref.yubikey_centered_xy_bottom_z0().rotate(Axis.Z, 90)
-    return key.translate((KEY_FREE_END_X - KEY_LENGTH / 2, KEY_POCKET_Y0 + KEY_POCKET_WIDTH / 2, FLOOR))
+    key = ref.yubikey_centered_xy_bottom_z0().rotate(Axis.Z, -90)
+    return key.translate((0, (KEY_POCKET_Y0 + KEY_POCKET_Y1) / 2, KEY_Z0))

@@ -21,7 +21,7 @@
 </head>
 <body>
 <h1>Badge holder: 3 cards and a YubiKey 5 NFC FIPS</h1>
-<p class="note">Wireframe renders, 57.8 × 124.6 × 5.8 mm, single printed part. Click an image to enlarge. Views named "top" look at the front face of the holder.</p>
+<p class="note">Wireframe renders of version two, 59.0 × 118.4 × 6.6 mm including the lug, single rigid printed part. Click an image to enlarge. Views named "top" look at the front face of the holder.</p>
 
 <div id="sections"></div>
 
@@ -29,30 +29,34 @@
 <script>
   const groups = [
     ["With cards and YubiKey in place", [
-      ["assembly_top.png", "Front face", "Displayed card in the open front; YubiKey crosswise in the footer."],
+      ["assembly_top.png", "Front face", "Displayed card in the open front, covering the YubiKey seat at the bottom; the two stored cards sit behind and higher. Cards slide in and out through the open left side."],
       ["assembly_isometric.png", "Isometric", ""],
-      ["assembly_front.png", "Front edge", ""],
-      ["assembly_back.png", "Back edge", ""],
+      ["assembly_rear_top.png", "Back face", "Mirrored, so left and right match the front view. Stored cards in the open rear pocket."],
+      ["assembly_rear_isometric.png", "Back, isometric", "Mirrored."],
+      ["assembly_front.png", "Bottom edge", ""],
       ["assembly_side.png", "Side edge", ""],
     ]],
     ["Holder alone", [
-      ["holder_top.png", "Front face", "Keyring lug at the top, card latch below it, thumb hole in the floor, YubiKey seat at the bottom."],
+      ["holder_top.png", "Front face", "Keyring lug with the sideways hole at the top, card lips along the top and bottom, retaining bumps and thumb notch on the open left side, YubiKey seat at the bottom."],
       ["holder_isometric.png", "Isometric", ""],
-      ["holder_front.png", "Front edge", ""],
-      ["holder_back.png", "Back edge", ""],
+      ["holder_rear_top.png", "Back face", "Mirrored. Rear pocket lips, bumps and the YubiKey push hole."],
+      ["holder_rear_isometric.png", "Back, isometric", "Mirrored."],
+      ["holder_front.png", "Bottom edge", ""],
       ["holder_side.png", "Side edge", ""],
     ]],
-    ["Sections through the card pocket", [
-      ["section_centre_yz_loaded.png", "Lengthwise, centre, loaded", "Three cards under the bottom lip and behind the latch bump; YubiKey enclosed in the footer."],
-      ["section_centre_yz.png", "Lengthwise, centre, empty", ""],
-      ["section_card_pocket_lips_xz_loaded.png", "Across the side lips, loaded", ""],
-      ["section_card_pocket_lips_xz.png", "Across the side lips, empty", ""],
+    ["Sections through the card pockets", [
+      ["section_lengthwise_yz_loaded.png", "Lengthwise, centre, loaded", "Displayed card in front over the YubiKey; two stored cards behind the divider; ring hole in the lug."],
+      ["section_lengthwise_yz.png", "Lengthwise, centre, empty", ""],
+      ["section_display_pocket_xz_loaded.png", "Across the display pocket at a front bump, loaded", "The card edge sits behind the fixed bump on the open side."],
+      ["section_display_pocket_xz.png", "Across the display pocket at a front bump, empty", ""],
+      ["section_stored_pocket_xz_loaded.png", "Across the rear pocket at a rear bump, loaded", ""],
+      ["section_stored_pocket_xz.png", "Across the rear pocket at a rear bump, empty", ""],
     ]],
-    ["Sections through the YubiKey seat", [
-      ["section_key_seat_xz_loaded.png", "Across the seat, loaded", ""],
+    ["Sections through the YubiKey seat and ring hole", [
+      ["section_key_seat_xz_loaded.png", "Across the seat, loaded", "The displayed card closes the seat; push hole in the back."],
       ["section_key_seat_xz.png", "Across the seat, empty", ""],
-      ["section_key_seat_xy.png", "In plane, showing the hook arm", ""],
-      ["section_key_band_yz.png", "Through the bridged band over the tongue", ""],
+      ["section_key_seat_xy.png", "Seat in plane", ""],
+      ["section_ring_hole_xz.png", "Ring hole, along its axis", "The hole runs across the width through the lug."],
     ]],
   ];
 
