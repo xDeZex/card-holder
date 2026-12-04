@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from build123d import Plane
+from build123d import Compound, Plane
 
 import holder as h
 from cadtools import export_part, render_section, render_views, validity_report
@@ -21,11 +21,14 @@ def main():
     render_views(part, RENDER_DIR, "holder", svg=False)
     scene = {"holder": part, "card 1": cards[0], "card 2": cards[1], "card 3 (displayed)": cards[2], "YubiKey": key}
     render_views(scene, RENDER_DIR, "assembly", colours=COLOURS, svg=False)
-    assembly = part + cards[0] + cards[1] + cards[2] + key
+    assembly = Compound([part, *cards, key])
     mid_card_y = h.POCKET_Y0 + 25
     mid_key_y = h.KEY_POCKET_Y0 + h.KEY_POCKET_WIDTH / 2
     render_section(part, Plane.XZ.offset(-mid_card_y), RENDER_DIR / "section_card_pocket_lips_xz.png")
     render_section(part, Plane.YZ, RENDER_DIR / "section_centre_yz.png")
+    render_section(assembly, Plane.YZ, RENDER_DIR / "section_centre_yz_loaded.png")
+    render_section(assembly, Plane.XZ.offset(-mid_card_y), RENDER_DIR / "section_card_pocket_lips_xz_loaded.png")
+    render_section(assembly, Plane.XZ.offset(-mid_key_y), RENDER_DIR / "section_key_seat_xz_loaded.png")
     render_section(part, Plane.XZ.offset(-mid_key_y), RENDER_DIR / "section_key_seat_xz.png")
     render_section(part, Plane.XY.offset(h.FLOOR + 1.5), RENDER_DIR / "section_key_seat_xy.png")
     render_section(part, Plane.YZ.offset(h.KEY_STEP_X + 2), RENDER_DIR / "section_key_band_yz.png")
