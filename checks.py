@@ -1,6 +1,9 @@
 from math import atan2, cos, degrees, radians, sin
 
-from build123d import Align, Axis, Box, CenterOf, Compound, Cylinder, Pos, Torus
+import numpy as np
+from build123d import Align, Axis, Box, CenterOf, Compound, Cylinder, GeomType, Plane, Pos, Torus, section
+from PIL import Image, ImageDraw
+from scipy import ndimage
 
 import holder as h
 from cadtools import interference_volume, validity_report
@@ -11,7 +14,7 @@ TRAVEL_RESOLUTION = 0.01
 CAPTURE_TRAVEL_MAX = 1.5
 VISIBLE_FRACTION_MIN = 0.85
 RAY_GRID_STEP = 2.0
-MIN_STRUCTURAL_WALL = 0.8
+MIN_STRUCTURAL_WALL = 1.0
 MIN_RING_MATERIAL_LOAD_PATH = 3.0
 MIN_BUMP_OVERLAP = 0.3
 MAX_CARD_STRAIN = h.CARD_YIELD_STRAIN / 3
@@ -33,6 +36,9 @@ MAX_HANG_TILT_DEG = 1.0
 HOLDER_DENSITY = 1.27e-3
 CARD_DENSITY = 1.35e-3
 KEY_MASS_G = 3.0
+LAYER_HEIGHT = 0.2
+LAYER_PIXEL = 0.05
+MAX_UNSUPPORTED_REACH = 1.0
 
 DIRECTIONS = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0), "+Z": (0, 0, 1), "-Z": (0, 0, -1)}
 
@@ -142,6 +148,63 @@ def swings(obstacle, shape, axis, angle):
         not hits([obstacle], turned.translate((x, r * cos(a) - p * sin(a), r * sin(a) + p * cos(a))))
         for x, r, p in poses
     )
+
+
+def outline(wire):
+    points = []
+    for edge in wire.order_edges():
+        count = 1 if edge.geom_type == GeomType.LINE else 24
+        run = [edge.position_at(index / count) for index in range(count + 1)]
+        if points and (run[0] - points[-1]).length > (run[-1] - points[-1]).length:
+            run.reverse()
+        points.extend(run)
+    return points
+
+
+def layer_masks(part):
+    box = part.bounding_box()
+    y0, z0 = box.min.Y - LAYER_PIXEL * 4, box.min.Z - LAYER_PIXEL * 4
+    size = (round((box.size.Y) / LAYER_PIXEL) + 8, round((box.size.Z) / LAYER_PIXEL) + 8)
+    x = box.min.X + LAYER_HEIGHT / 2
+    while x < box.max.X:
+        mask = np.zeros((size[1], size[0]), dtype=bool)
+        for face in section(part, section_by=Plane.YZ.offset(x)).faces():
+            image = Image.new("1", size, 0)
+            draw = ImageDraw.Draw(image)
+            for wire, fill in [(face.outer_wire(), 1), *((inner, 0) for inner in face.inner_wires())]:
+                draw.polygon([((p.Y - y0) / LAYER_PIXEL, (p.Z - z0) / LAYER_PIXEL) for p in outline(wire)], fill=fill)
+            mask |= np.array(image, dtype=bool)
+        yield x, mask, (y0, z0)
+        x += LAYER_HEIGHT
+
+
+def layer_support(part):
+    previous = None
+    islands = []
+    worst = (0.0, None)
+    layers = 0
+    for x, mask, (y0, z0) in layer_masks(part):
+        layers += 1
+        if previous is not None:
+            labels, count = ndimage.label(mask, structure=np.ones((3, 3)))
+            near = ndimage.binary_dilation(previous, iterations=2)
+            for index in range(1, count + 1):
+                region = labels == index
+                if region.sum() >= 4 and not (region & near).any():
+                    rows, columns = np.nonzero(region)
+                    islands.append((round(x, 2), round(float(y0 + columns.mean() * LAYER_PIXEL), 2), round(float(z0 + rows.mean() * LAYER_PIXEL), 2)))
+            reach = ndimage.distance_transform_edt(~previous) * LAYER_PIXEL * mask
+            if reach.max() > worst[0]:
+                row, column = np.unravel_index(reach.argmax(), reach.shape)
+                worst = (float(reach.max()), (round(x, 2), round(float(y0 + column * LAYER_PIXEL), 2), round(float(z0 + row * LAYER_PIXEL), 2)))
+        previous = mask
+    bed = [face.area for face in part.faces() if face.bounding_box().max.X - h.X_MIN < 1e-6]
+    return {"layers": layers, "bed": bed, "islands": islands, "reach": worst[0], "reach_at": worst[1]}
+
+
+def opening(part, x, centre_y, z):
+    ys = [point.Y for point, _ in part.find_intersection_points(Axis((x, -1, z), (0, 1, 0)))]
+    return min(y for y in ys if y > centre_y) - max(y for y in ys if y < centre_y)
 
 
 def check(label, ok, evidence):
@@ -377,6 +440,25 @@ def run_checks(part, cards, key):
         max(slenderness.values()) <= MAX_PROTRUSION_SLENDERNESS and lip_deflection <= MAX_HOLDER_DEFLECTION_MM and worst <= 1e-6,
         f"by construction the model has no slots, arms, hooks or latches: every protrusion is a stub on a solid wall, slenderness { {k: round(v, 2) for k, v in slenderness.items()} } (limit {MAX_PROTRUSION_SLENDERNESS}); "
         f"all items seat with zero interference, so nothing is preloaded; the largest card bow force ({worst_force:.1f} N) deflects a lip by {lip_deflection * 1000:.1f} um against a card bow of {h.STORED_BUMP_HEIGHT} mm",
+    ))
+
+    support = layer_support(part)
+    mouths = {
+        name: opening(part, h.X_MIN + 0.01, centre, z)
+        for name, centre, z in (
+            ("display", (h.DISPLAY_Y0 + h.DISPLAY_Y1) / 2, (h.DISPLAY_Z1 + h.THICKNESS) / 2),
+            ("stored", (h.STORED_Y0 + h.STORED_Y1) / 2, h.STORED_Z0 / 2),
+        )
+    }
+    relief = min(mouths.values()) - h.POCKET_HEIGHT
+    results.append(check(
+        "printable standing on the open-side edge (+X build) without supports",
+        not support["islands"] and support["reach"] <= MAX_UNSUPPORTED_REACH and relief >= 2 * h.MOUTH_RELIEF - 0.05,
+        f"{support['layers']} slices at {LAYER_HEIGHT} mm, rasterised at {LAYER_PIXEL} mm: {len(support['islands'])} regions start in mid-air {support['islands'][:5]}; "
+        f"largest distance from any new material to the layer below {support['reach']:.2f} mm at (x, y, z) {support['reach_at']} "
+        f"(limit {MAX_UNSUPPORTED_REACH}, i.e. a 45 deg overhang reads about {LAYER_HEIGHT + LAYER_PIXEL:.2f} and a flat bridge half its span); "
+        f"card mouth at the bed {{{', '.join(f'{k}: {v:.2f}' for k, v in mouths.items())}}} mm wide for the {h.CARD_HEIGHT} mm card edge, against {h.POCKET_HEIGHT:.2f} mm in the pocket; "
+        f"bed contact {sum(support['bed']):.0f} mm2 in {len(support['bed'])} patches {[round(a) for a in support['bed']]}",
     ))
 
     print(f"RESULT {sum(results)}/{len(results)} checks passed")

@@ -25,14 +25,15 @@ KEY_PUSH_HOLE_DIAMETER = 10.0
 KEY_PUSH_HOLE_FROM_FREE_END = 14.0
 KEY_PUSH_HOLE_FROM_UPPER_EDGE = 6.5
 
-BACK_SKIN = 0.8
-LIP_THICKNESS = 1.0
+BACK_SKIN = 1.0
+LIP_THICKNESS = 1.2
 LIP_OVERHANG = 1.5
 LIP_CORNER_GUSSET = 3.0
 END_STOP_WALL = 1.6
 BOTTOM_WALL = 1.6
 FOOTER_DIVIDER_WALL = 1.2
 TOP_WALL = 2.4
+MOUTH_RELIEF = 0.6
 
 DISPLAY_BUMP_HEIGHT = 0.9
 DISPLAY_FREE_LENGTH = 22.0
@@ -56,6 +57,7 @@ LUG_HANG_X = -0.4
 PRINT_OVERHANG_ANGLE_DEG = 45.0
 
 EDGE_CHAMFER = 2.0
+BED_EDGE_CHAMFER = 0.5
 
 STORED_Z0 = LIP_THICKNESS
 STORED_Z1 = STORED_Z0 + STORED_CARD_COUNT * CARD_THICKNESS + CARD_CLEARANCE_Z
@@ -130,18 +132,45 @@ def end_stop(wall_y, direction, z0, z1):
     return box(STOP_X, X_MAX, min(wall_y, corner), max(wall_y, corner), z0, z1)
 
 
+def xz_prism(points, y0, y1):
+    return extrude(Polygon(*points, align=None), amount=y1 - y0, dir=(0, 0, 1)).rotate(Axis.X, 90).translate((0, y1, 0))
+
+
 def bump(base_z, direction, height, y0, y1):
     top = base_z + direction * height
     crest_x = MOUTH_X - height * BUMP_EXIT_RUN_PER_HEIGHT
-    profile = Polygon(
+    points = [
         (X_MIN, base_z),
         (X_MIN, base_z + direction * BUMP_ENTRY_START),
         (crest_x - BUMP_LAND, top),
         (crest_x, top),
         (MOUTH_X, base_z),
-        align=None,
-    )
-    return extrude(profile, amount=y1 - y0, dir=(0, 0, 1)).rotate(Axis.X, 90).translate((0, y1, 0))
+    ]
+    return xz_prism(points, y0, y1)
+
+
+def key_pocket():
+    ramp = (DISPLAY_Z0 - KEY_Z0) * tan(radians(PRINT_OVERHANG_ANGLE_DEG))
+    pocket = box(-KEY_POCKET_HALF, KEY_POCKET_HALF, KEY_POCKET_Y0, KEY_POCKET_Y1, KEY_Z0, DISPLAY_Z0)
+    points = [(KEY_POCKET_HALF, KEY_Z0), (KEY_POCKET_HALF + ramp, DISPLAY_Z0), (KEY_POCKET_HALF, DISPLAY_Z0)]
+    return pocket + xz_prism(points, KEY_POCKET_Y0, KEY_POCKET_Y1)
+
+
+def key_push_hole():
+    r = KEY_PUSH_HOLE_DIAMETER / 2
+    reach = r / 2**0.5
+    roof = prism([(KEY_PUSH_X, KEY_PUSH_Y - r), (KEY_PUSH_X + reach, KEY_PUSH_Y - reach), (KEY_PUSH_X + 2 * reach, KEY_PUSH_Y), (KEY_PUSH_X + reach, KEY_PUSH_Y + reach), (KEY_PUSH_X, KEY_PUSH_Y + r)], 0, KEY_Z0)
+    return Pos(KEY_PUSH_X, KEY_PUSH_Y, 0) * Cylinder(r, KEY_Z0, align=(Align.CENTER, Align.CENTER, Align.MIN)) + roof
+
+
+def mouth_relief(wall_y, direction, z0, z1):
+    r = MOUTH_RELIEF
+    return prism([(X_MIN - 1, wall_y), (X_MIN - 1, wall_y - direction * (r + 1)), (X_MIN + r, wall_y)], z0, z1)
+
+
+def mouth_reliefs():
+    cuts = mouth_relief(DISPLAY_Y0, 1, DISPLAY_Z0, THICKNESS) + mouth_relief(DISPLAY_Y1, -1, DISPLAY_Z0, THICKNESS)
+    return cuts + mouth_relief(STORED_Y0, 1, 0, STORED_Z1) + mouth_relief(STORED_Y1, -1, 0, STORED_Z1)
 
 
 def bumps(base_z, direction, height, pocket_y0, pocket_y1):
@@ -188,9 +217,9 @@ def thumb_notch():
 
 def corner_chamfers():
     cuts = []
-    for x, sx in ((X_MIN, -1), (X_MAX, 1)):
+    for x, sx, size in ((X_MIN, -1, BED_EDGE_CHAMFER), (X_MAX, 1, EDGE_CHAMFER)):
         for y, sy in ((0, 1), (HEIGHT, -1)):
-            cuts.append(prism([(x, y), (x - sx * EDGE_CHAMFER, y), (x, y + sy * EDGE_CHAMFER)], 0, THICKNESS))
+            cuts.append(prism([(x, y), (x - sx * size, y), (x, y + sy * size)], 0, THICKNESS))
     return cuts[0] + cuts[1] + cuts[2] + cuts[3]
 
 
@@ -210,8 +239,9 @@ def build_holder() -> Part:
     body += bumps(STORED_Z1, -1, STORED_BUMP_HEIGHT, STORED_Y0, STORED_Y1)
     body += lug()
     body -= corner_chamfers()
-    body -= box(-KEY_POCKET_HALF, KEY_POCKET_HALF, KEY_POCKET_Y0, KEY_POCKET_Y1, KEY_Z0, DISPLAY_Z0)
-    body -= Pos(KEY_PUSH_X, KEY_PUSH_Y, 0) * Cylinder(KEY_PUSH_HOLE_DIAMETER / 2, KEY_Z0, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    body -= key_pocket()
+    body -= mouth_reliefs()
+    body -= key_push_hole()
     body -= thumb_notch()
     return with_ring_hole(body)
 
