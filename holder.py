@@ -1,0 +1,184 @@
+from build123d import (
+    Align,
+    Axis,
+    Box,
+    Circle,
+    Cylinder,
+    Part,
+    Plane,
+    Polygon,
+    Pos,
+    Rectangle,
+    SlotOverall,
+    extrude,
+    fillet,
+)
+
+import reference as ref
+
+CARD_COUNT = 3
+CARD_WIDTH = ref.ID1_LENGTH_Y_MM
+CARD_HEIGHT = ref.ID1_WIDTH_X_MM
+CARD_THICKNESS = ref.ID1_THICKNESS_Z_MM
+CARD_CLEARANCE_SIDE = 0.3
+CARD_CLEARANCE_BOTTOM = 0.3
+CARD_CLEARANCE_TOP = 0.5
+CARD_CLEARANCE_Z = 0.4
+
+KEY_WIDTH = ref.YUBIKEY_OVERALL_WIDTH_X_MM
+KEY_LENGTH = ref.YUBIKEY_OVERALL_LENGTH_Y_MM
+KEY_THICKNESS = ref.YUBIKEY_OVERALL_THICKNESS_Z_MM
+KEY_TONGUE_LENGTH_ESTIMATE = ref.YUBIKEY_USB_LENGTH_Y_ESTIMATE_MM
+KEY_CORNER_RADIUS_ESTIMATE = ref.YUBIKEY_BODY_CORNER_RADIUS_ESTIMATE_MM
+KEY_CLEARANCE_SIDE = 0.25
+KEY_CLEARANCE_END = 0.3
+KEY_CLEARANCE_Z = 0.35
+
+FLOOR = 0.8
+SIDE_WALL = 1.6
+DIVIDER_WALL = 1.6
+BOTTOM_WALL = 1.2
+LIP_OVERHANG = 1.5
+LIP_TIP = 0.8
+LIP_FREE_TOP_LENGTH = 36.0
+LEDGE_ABOVE_STACK = 0.22
+LEDGE_BAR_HEIGHT = 3.0
+CORNER_RADIUS = 3.0
+
+ARM_LENGTH = 26.0
+ARM_THICKNESS = BOTTOM_WALL
+ARM_FLOOR_GAP = 0.6
+HOOK_PROTRUSION = 2.5
+HOOK_FLAT = 0.6
+HOOK_FLOOR_GAP = 0.5
+RELEASE_TAB_LENGTH = 4.0
+RELEASE_TAB_HEIGHT = 1.0
+KEY_BODY_BAND_MARGIN = 0.9
+
+KEYRING_HOLE_DIAMETER = 5.0
+KEYRING_HOLE_MATERIAL = 3.5
+LUG_HOLE_ABOVE_BAR = 0.5
+
+THUMB_SLOT_WIDTH = 20.0
+THUMB_SLOT_HEIGHT = 30.0
+THUMB_SLOT_FROM_TOP = 8.0
+
+STACK = CARD_COUNT * CARD_THICKNESS
+POCKET_WIDTH = CARD_WIDTH + 2 * CARD_CLEARANCE_SIDE
+POCKET_HEIGHT = CARD_HEIGHT + CARD_CLEARANCE_BOTTOM + CARD_CLEARANCE_TOP
+LIP_UNDERSIDE_Z = FLOOR + STACK + CARD_CLEARANCE_Z
+THICKNESS = LIP_UNDERSIDE_Z + LIP_OVERHANG + LIP_TIP
+LEDGE_Z = FLOOR + STACK + LEDGE_ABOVE_STACK
+WIDTH = POCKET_WIDTH + 2 * SIDE_WALL
+
+KEY_POCKET_WIDTH = KEY_WIDTH + 2 * KEY_CLEARANCE_SIDE
+KEY_POCKET_Y0 = BOTTOM_WALL
+KEY_POCKET_Y1 = KEY_POCKET_Y0 + KEY_POCKET_WIDTH
+KEY_CEILING_Z = FLOOR + KEY_THICKNESS + KEY_CLEARANCE_Z
+KEY_CEILING = THICKNESS - KEY_CEILING_Z
+FOOTER_HEIGHT = KEY_POCKET_Y1 + DIVIDER_WALL
+
+POCKET_Y0 = FOOTER_HEIGHT
+POCKET_Y1 = POCKET_Y0 + POCKET_HEIGHT
+BODY_HEIGHT = POCKET_Y1 + LEDGE_BAR_HEIGHT
+LUG_RADIUS = KEYRING_HOLE_DIAMETER / 2 + KEYRING_HOLE_MATERIAL
+LUG_HOLE_Y = BODY_HEIGHT + LUG_HOLE_ABOVE_BAR + KEYRING_HOLE_DIAMETER / 2
+LUG_THICKNESS = LEDGE_Z
+
+HOOK_LENGTH = HOOK_FLAT + HOOK_PROTRUSION
+HOOK_FACE_X = WIDTH / 2 - HOOK_LENGTH
+KEY_FREE_END_X = HOOK_FACE_X - KEY_CLEARANCE_END
+KEY_TONGUE_TIP_X = KEY_FREE_END_X - KEY_LENGTH
+KEY_POCKET_X0 = KEY_TONGUE_TIP_X - KEY_CLEARANCE_END
+KEY_STEP_X = KEY_TONGUE_TIP_X + KEY_TONGUE_LENGTH_ESTIMATE
+ARM_ROOT_X = WIDTH / 2 - ARM_LENGTH
+KEY_BAND_END_X = ARM_ROOT_X - KEY_BODY_BAND_MARGIN
+KEY_BODY_BAND = KEY_BAND_END_X - KEY_STEP_X
+HOOK_ENGAGEMENT_MIN = HOOK_PROTRUSION - 2 * KEY_CLEARANCE_SIDE - KEY_CORNER_RADIUS_ESTIMATE
+
+LOW = (Align.CENTER, Align.MIN, Align.MIN)
+
+
+def box(x0, x1, y0, y1, z0, z1):
+    return Pos(x0, y0, z0) * Box(x1 - x0, y1 - y0, z1 - z0, align=(Align.MIN,) * 3)
+
+
+def outline():
+    sketch = Pos(0, BODY_HEIGHT / 2) * Rectangle(WIDTH, BODY_HEIGHT)
+    corners = [v for v in sketch.vertices() if not (v.X > 0 and v.Y < 1)]
+    return fillet(corners, CORNER_RADIUS)
+
+
+def side_lip(sign):
+    wall = sign * POCKET_WIDTH / 2
+    tip = wall - sign * LIP_OVERHANG
+    profile = Plane.XZ * Polygon(
+        (wall, LIP_UNDERSIDE_Z),
+        (tip, LIP_UNDERSIDE_Z + LIP_OVERHANG),
+        (tip, THICKNESS),
+        (wall, THICKNESS),
+        align=None,
+    )
+    length = POCKET_HEIGHT - LIP_FREE_TOP_LENGTH
+    return Pos(0, POCKET_Y0, 0) * extrude(profile, amount=length, dir=(0, 1, 0))
+
+
+def bottom_lip():
+    profile = Plane.YZ * Polygon(
+        (POCKET_Y0, LIP_UNDERSIDE_Z),
+        (POCKET_Y0 + LIP_OVERHANG, LIP_UNDERSIDE_Z + LIP_OVERHANG),
+        (POCKET_Y0 + LIP_OVERHANG, THICKNESS),
+        (POCKET_Y0, THICKNESS),
+        align=None,
+    )
+    return extrude(profile, amount=POCKET_WIDTH / 2, both=True)
+
+
+def hook():
+    y = ARM_THICKNESS
+    sketch = Polygon(
+        (HOOK_FACE_X, y),
+        (HOOK_FACE_X, y + HOOK_PROTRUSION),
+        (HOOK_FACE_X + HOOK_FLAT, y + HOOK_PROTRUSION),
+        (WIDTH / 2, y),
+        align=None,
+    )
+    return extrude(sketch, amount=THICKNESS, dir=(0, 0, 1))
+
+
+def build_holder() -> Part:
+    half = POCKET_WIDTH / 2
+    body = extrude(outline(), amount=THICKNESS)
+    lug = extrude(
+        Pos(0, LUG_HOLE_Y) * Circle(LUG_RADIUS)
+        + Pos(0, (BODY_HEIGHT - 1 + LUG_HOLE_Y) / 2) * Rectangle(2 * LUG_RADIUS, LUG_HOLE_Y - BODY_HEIGHT + 1),
+        amount=LUG_THICKNESS,
+    )
+    body += lug
+    body -= box(-half, half, POCKET_Y0, POCKET_Y1, FLOOR, THICKNESS)
+    body -= box(-half, half, POCKET_Y1, BODY_HEIGHT, LEDGE_Z, THICKNESS)
+    body += side_lip(1) + side_lip(-1) + bottom_lip()
+    body -= box(KEY_POCKET_X0, WIDTH / 2, KEY_POCKET_Y0, KEY_POCKET_Y1, FLOOR, KEY_CEILING_Z)
+    body -= box(KEY_BAND_END_X, WIDTH / 2, KEY_POCKET_Y0, KEY_POCKET_Y1, FLOOR, THICKNESS)
+    body -= box(ARM_ROOT_X, WIDTH / 2, ARM_THICKNESS, ARM_THICKNESS + ARM_FLOOR_GAP, 0, THICKNESS)
+    body -= box(
+        HOOK_FACE_X - HOOK_FLOOR_GAP, WIDTH / 2,
+        ARM_THICKNESS, ARM_THICKNESS + HOOK_PROTRUSION + HOOK_FLOOR_GAP, 0, FLOOR,
+    )
+    body += hook()
+    body += box(WIDTH / 2 - RELEASE_TAB_LENGTH, WIDTH / 2, -RELEASE_TAB_HEIGHT, 0, 0, THICKNESS)
+    body -= Pos(0, LUG_HOLE_Y, 0) * Cylinder(KEYRING_HOLE_DIAMETER / 2, LUG_THICKNESS, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    thumb_y = POCKET_Y1 - THUMB_SLOT_FROM_TOP - THUMB_SLOT_HEIGHT / 2
+    body -= extrude(Pos(0, thumb_y) * SlotOverall(THUMB_SLOT_HEIGHT, THUMB_SLOT_WIDTH, rotation=90), amount=FLOOR)
+    return body
+
+
+def seated_cards() -> list[Part]:
+    card = ref.id1_card_centered_xy_bottom_z0().rotate(Axis.Z, 90)
+    y = POCKET_Y0 + CARD_CLEARANCE_BOTTOM + CARD_HEIGHT / 2
+    return [card.translate((0, y, FLOOR + index * CARD_THICKNESS)) for index in range(CARD_COUNT)]
+
+
+def seated_key() -> Part:
+    key = ref.yubikey_centered_xy_bottom_z0().rotate(Axis.Z, 90)
+    return key.translate((KEY_FREE_END_X - KEY_LENGTH / 2, KEY_POCKET_Y0 + KEY_POCKET_WIDTH / 2, FLOOR))
