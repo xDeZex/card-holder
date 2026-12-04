@@ -1,6 +1,6 @@
 from math import radians, tan
 
-from build123d import Align, Axis, Box, Cylinder, Part, Polygon, Pos, extrude
+from build123d import Align, Axis, Box, Cylinder, GeomType, Part, Polygon, Pos, chamfer, extrude
 
 import reference as ref
 
@@ -46,13 +46,13 @@ BUMP_SPAN = 16.0
 BUMP_FROM_POCKET_END = 5.0
 THUMB_NOTCH_DEPTH = 12.0
 
-RING_WIRE_DIAMETER = 2.0
-RING_AXIAL_THICKNESS = 2 * RING_WIRE_DIAMETER
-RING_OUTER_DIAMETER = 25.0
-RING_HOLE_DIAMETER = 4.6
+RING_HOLE_DIAMETER = 4.0
+RING_BORE_LENGTH = 6.0
 RING_HOLE_MATERIAL_ABOVE = 3.0
-RING_HOLE_ABOVE_BODY = 0.9
-LUG_TOP_WIDTH = 6.0
+RING_HOLE_ABOVE_BODY = 1.5
+RING_HOLE_EDGE_CHAMFER = 0.5
+LUG_LEAN_ABOVE_HOLE = 1.0
+LUG_HANG_X = -0.4
 PRINT_OVERHANG_ANGLE_DEG = 45.0
 
 EDGE_CHAMFER = 2.0
@@ -87,9 +87,14 @@ KEY_PUSH_X = -KEY_POCKET_HALF + KEY_CLEARANCE_END + KEY_PUSH_HOLE_FROM_FREE_END
 KEY_PUSH_Y = KEY_POCKET_Y1 - KEY_CLEARANCE_SIDE - KEY_PUSH_HOLE_FROM_UPPER_EDGE
 
 LUG_HEIGHT = RING_HOLE_ABOVE_BODY + RING_HOLE_DIAMETER + RING_HOLE_MATERIAL_ABOVE
-LUG_FLANK = LUG_HEIGHT * tan(radians(PRINT_OVERHANG_ANGLE_DEG))
+LUG_LEAN = tan(radians(PRINT_OVERHANG_ANGLE_DEG))
 RING_HOLE_Y = HEIGHT + RING_HOLE_ABOVE_BODY + RING_HOLE_DIAMETER / 2
 RING_HOLE_Z = THICKNESS / 2
+RING_HOLE_FLOOR_Y = RING_HOLE_Y - RING_HOLE_DIAMETER / 2
+RING_HOLE_CEILING_Y = RING_HOLE_Y + RING_HOLE_DIAMETER / 2
+LUG_X0 = LUG_HANG_X - RING_BORE_LENGTH / 2 - (RING_HOLE_CEILING_Y - HEIGHT) * LUG_LEAN
+LUG_NOSE_X = LUG_X0 + RING_BORE_LENGTH + (RING_HOLE_CEILING_Y + LUG_LEAN_ABOVE_HOLE - HEIGHT) * LUG_LEAN
+LUG_TOP_WIDTH = LUG_NOSE_X - LUG_X0 - LUG_HEIGHT * LUG_LEAN
 RING_HOLE_SIDE_MATERIAL = (THICKNESS - RING_HOLE_DIAMETER) / 2
 
 BUMP_EXIT_RUN_PER_HEIGHT = 1 / tan(radians(BUMP_EXIT_ANGLE_DEG))
@@ -147,17 +152,33 @@ def bumps(base_z, direction, height, pocket_y0, pocket_y1):
 
 def lug():
     points = [
-        (X_CENTRE - LUG_TOP_WIDTH / 2 - LUG_FLANK, HEIGHT),
-        (X_CENTRE - LUG_TOP_WIDTH / 2, HEIGHT + LUG_HEIGHT),
-        (X_CENTRE + LUG_TOP_WIDTH / 2, HEIGHT + LUG_HEIGHT),
-        (X_CENTRE + LUG_TOP_WIDTH / 2, HEIGHT),
+        (LUG_X0, HEIGHT),
+        (LUG_X0 + LUG_HEIGHT * LUG_LEAN, HEIGHT + LUG_HEIGHT),
+        (LUG_NOSE_X, HEIGHT + LUG_HEIGHT),
+        (LUG_NOSE_X, RING_HOLE_CEILING_Y + LUG_LEAN_ABOVE_HOLE),
+        (LUG_X0 + RING_BORE_LENGTH, HEIGHT),
     ]
     return prism(points, 0, THICKNESS)
+
+
+def lug_left_x(y):
+    return LUG_X0 + (y - HEIGHT) * LUG_LEAN
 
 
 def ring_hole():
     hole = Cylinder(RING_HOLE_DIAMETER / 2, WIDTH).rotate(Axis.Y, 90)
     return hole.translate((X_CENTRE, RING_HOLE_Y, RING_HOLE_Z))
+
+
+def with_ring_hole(body):
+    body -= ring_hole()
+    bore = [
+        face for face in body.faces()
+        if face.geom_type == GeomType.CYLINDER and abs(face.radius - RING_HOLE_DIAMETER / 2) < 1e-6
+    ]
+    rims = [edge for face in bore for edge in face.edges() if edge.geom_type != GeomType.LINE]
+    assert rims
+    return chamfer(rims, RING_HOLE_EDGE_CHAMFER)
 
 
 def thumb_notch():
@@ -192,8 +213,7 @@ def build_holder() -> Part:
     body -= box(-KEY_POCKET_HALF, KEY_POCKET_HALF, KEY_POCKET_Y0, KEY_POCKET_Y1, KEY_Z0, DISPLAY_Z0)
     body -= Pos(KEY_PUSH_X, KEY_PUSH_Y, 0) * Cylinder(KEY_PUSH_HOLE_DIAMETER / 2, KEY_Z0, align=(Align.CENTER, Align.CENTER, Align.MIN))
     body -= thumb_notch()
-    body -= ring_hole()
-    return body
+    return with_ring_hole(body)
 
 
 def portrait_card() -> Part:

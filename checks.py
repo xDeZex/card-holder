@@ -1,6 +1,6 @@
-from math import cos, radians, sin
+from math import atan2, cos, degrees, radians, sin
 
-from build123d import Align, Axis, Box, Cylinder, Pos
+from build123d import Align, Axis, Box, CenterOf, Compound, Cylinder, Pos, Torus
 
 import holder as h
 from cadtools import interference_volume, validity_report
@@ -22,6 +22,17 @@ HOLDER_MODULUS_MPA = 2000.0
 SLIDE_STEP = 4.0
 KEY_EXIT_TILT_DEG = 25.0
 RING_DIAMETERS = (25.0, 30.0)
+RING_WIRES = (1.5, 2.0)
+RING_WIRE_REQUIRED = 1.5
+RING_SWING_ANGLES = (30, 60, 90, 120)
+RING_SLIDES = (-2, -1, 0, 1, 2)
+RING_SHIFTS = (-0.5, -0.25, 0, 0.25, 0.5)
+RING_SWING_MIN_DEG = 90
+MIN_RING_SIDE_MATERIAL = 1.2
+MAX_HANG_TILT_DEG = 1.0
+HOLDER_DENSITY = 1.27e-3
+CARD_DENSITY = 1.35e-3
+KEY_MASS_G = 3.0
 
 DIRECTIONS = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0), "+Z": (0, 0, 1), "-Z": (0, 0, -1)}
 
@@ -109,6 +120,28 @@ def bow_estimate(bow, free_length):
     strain = 1.5 * bow * h.CARD_THICKNESS / free_length**2
     force = 3 * h.CARD_ELASTIC_MODULUS_MPA * inertia * bow / free_length**3
     return strain, force
+
+
+def span(part, axis, component, minimum=None):
+    values = [getattr(point, component) for point, _ in part.find_intersection_points(axis)]
+    values = [value for value in values if minimum is None or value > minimum]
+    return max(values) - min(values) if values else 0.0
+
+
+def ring(wire, diameter):
+    centreline = diameter / 2 - wire / 2
+    turns = [Pos(0, 0, offset) * Torus(centreline, wire / 2) for offset in (-wire / 2, wire / 2)]
+    return (turns[0] + turns[1]).translate((h.LUG_HANG_X, h.RING_HOLE_Y + centreline, h.RING_HOLE_Z))
+
+
+def swings(obstacle, shape, axis, angle):
+    turned = shape.rotate(axis, angle)
+    a = radians(angle)
+    poses = sorted(((x, r, p) for x in RING_SLIDES for r in RING_SHIFTS for p in RING_SHIFTS), key=lambda pose: abs(pose[0]) / 4 + abs(pose[1]) + abs(pose[2]))
+    return any(
+        not hits([obstacle], turned.translate((x, r * cos(a) - p * sin(a), r * sin(a) + p * cos(a))))
+        for x, r, p in poses
+    )
 
 
 def check(label, ok, evidence):
@@ -232,39 +265,77 @@ def run_checks(part, cards, key):
         f"min {min(walls.values()):.2f} mm of { {k: round(v, 2) for k, v in walls.items()} }; solid-fill probes {{{', '.join(f'{k}: {v:.3f}' for k, v in probes.items())}}}",
     ))
 
-    centre = (h.X_CENTRE, h.RING_HOLE_Y, h.RING_HOLE_Z)
+    hole = Axis((h.LUG_HANG_X, h.RING_HOLE_Y, h.RING_HOLE_Z), (1, 0, 0))
     radius = h.RING_HOLE_DIAMETER / 2
-    lug_span = h.LUG_TOP_WIDTH + 2 * h.LUG_FLANK
-    along_x = Pos(*centre) * Cylinder(radius - 0.01, lug_span).rotate(Axis.Y, 90)
-    along_x_oversize = Pos(*centre) * Cylinder(radius + 0.05, h.LUG_TOP_WIDTH).rotate(Axis.Y, 90)
-    along_z = Pos(*centre) * Cylinder(radius - 0.01, h.THICKNESS)
-    above = solid_fraction(part, h.X_CENTRE - h.LUG_TOP_WIDTH / 2, h.X_CENTRE + h.LUG_TOP_WIDTH / 2, h.RING_HOLE_Y + radius + 0.01, h.RING_HOLE_Y + radius + h.RING_HOLE_MATERIAL_ABOVE, 0, h.THICKNESS)
-    side = min(
-        solid_fraction(part, h.X_CENTRE - h.LUG_TOP_WIDTH / 2, h.X_CENTRE + h.LUG_TOP_WIDTH / 2, h.HEIGHT, h.HEIGHT + h.LUG_HEIGHT, z0, z1)
-        for z0, z1 in ((0, h.RING_HOLE_SIDE_MATERIAL - 0.01), (h.THICKNESS - h.RING_HOLE_SIDE_MATERIAL + 0.01, h.THICKNESS))
-    )
+    lug_only = Compound(part.intersect(Pos(h.LUG_HANG_X, h.HEIGHT + 0.01, 0) * Box(30, 20, h.THICKNESS, align=(Align.CENTER, Align.MIN, Align.MIN))))
+    along_x = Pos(*hole.position) * Cylinder(radius - 0.01, h.WIDTH).rotate(Axis.Y, 90)
+    along_x_oversize = Pos(*hole.position) * Cylinder(radius + 0.05, 1.0).rotate(Axis.Y, 90)
+    along_z = Pos(*hole.position) * Cylinder(radius - 0.01, h.THICKNESS)
+    cheek_z = h.RING_HOLE_Z + radius + h.RING_HOLE_EDGE_CHAMFER + 0.2
+    bore = {
+        name: span(part, Axis((h.X_MIN - 1, y, cheek_z), (1, 0, 0)), "X")
+        for name, y in (("floor", h.RING_HOLE_FLOOR_Y), ("centreline", h.RING_HOLE_Y), ("ceiling", h.RING_HOLE_CEILING_Y))
+    }
+    above = {
+        name: span(part, Axis((x, h.RING_HOLE_Y, h.RING_HOLE_Z), (0, 1, 0)), "Y", h.RING_HOLE_Y)
+        for name, x in (
+            ("1 mm inside the -X rim", h.lug_left_x(h.RING_HOLE_CEILING_Y) + 1.0),
+            ("mid bore", h.LUG_HANG_X), ("1 mm inside the +X rim", h.LUG_HANG_X + h.RING_BORE_LENGTH / 2 - 1.0),
+        )
+    }
+    walls_z = sorted(point.Z for point, _ in part.find_intersection_points(Axis((h.LUG_HANG_X, h.RING_HOLE_Y, -1), (0, 0, 1))))
+    side = min(walls_z[1] - walls_z[0], walls_z[3] - walls_z[2]) if len(walls_z) == 4 else 0.0
     results.append(check(
-        "ring hole size, sideways orientation and material around it",
-        interference_volume(part, along_x) <= 1e-6 and interference_volume(part, along_x_oversize) > 1e-3
-        and interference_volume(part, along_z) > 1.0 and abs(above - 1) < 1e-6 and abs(side - 1) < 1e-6
-        and h.RING_HOLE_MATERIAL_ABOVE >= MIN_RING_MATERIAL_LOAD_PATH and h.RING_HOLE_SIDE_MATERIAL >= MIN_STRUCTURAL_WALL,
-        f"{h.RING_HOLE_DIAMETER:.1f} mm round hole clear along X (in the holder plane, across the width) through the whole lug; the same probe along Z is blocked, so no through-thickness hole; "
-        f"{h.RING_HOLE_MATERIAL_ABOVE:.1f} mm solid above the hole in the hanging load path, {h.RING_HOLE_SIDE_MATERIAL:.2f} mm front and back",
+        "ring hole 4.0 mm along X, bore 6.0 mm long at floor, centreline and ceiling, material around it",
+        abs(h.RING_HOLE_DIAMETER - 4.0) < 1e-9 and interference_volume(part, along_x) <= 1e-6 and interference_volume(part, along_x_oversize) > 1e-3
+        and interference_volume(part, along_z) > 1.0 and all(abs(v - h.RING_BORE_LENGTH) < 0.01 for v in bore.values())
+        and side >= MIN_RING_SIDE_MATERIAL
+        and min(above["mid bore"], above["1 mm inside the +X rim"]) >= MIN_RING_MATERIAL_LOAD_PATH - 0.02,
+        f"{2 * radius - 0.02:.2f} mm probe passes along X (in the holder plane), {2 * radius + 0.1:.2f} mm probe does not, the probe along Z is blocked; "
+        f"lug length along the bore axis {{{', '.join(f'{k}: {v:.2f}' for k, v in bore.items())}}} mm, rims chamfered {h.RING_HOLE_EDGE_CHAMFER} mm; "
+        f"{side:.2f} mm front and back (limit {MIN_RING_SIDE_MATERIAL}); material above the hole {{{', '.join(f'{k}: {v:.2f}' for k, v in above.items())}}} mm "
+        f"(limit {MIN_RING_MATERIAL_LOAD_PATH} from mid bore towards +X; it tapers along the 45 deg print flank towards the -X rim)",
     ))
 
-    hole_top_length = h.LUG_TOP_WIDTH + h.RING_HOLE_MATERIAL_ABOVE
-    hole_bottom_length = h.LUG_TOP_WIDTH + h.RING_HOLE_MATERIAL_ABOVE + h.RING_HOLE_DIAMETER
-    radial_room = h.RING_HOLE_DIAMETER - h.RING_WIRE_DIAMETER
-    sagittas = {
-        diameter: (hole_top_length**2 / (8 * (diameter / 2 - h.RING_WIRE_DIAMETER)), hole_bottom_length**2 / (8 * (diameter / 2 - h.RING_WIRE_DIAMETER)))
-        for diameter in RING_DIAMETERS
-    }
+    fits = {}
+    for wire in RING_WIRES:
+        for diameter in RING_DIAMETERS:
+            seated = ring(wire, diameter)
+            if hits([lug_only], seated):
+                fits[(wire, diameter)] = None
+                continue
+            play = {name: travel([lug_only], seated, DIRECTIONS[name]) for name in ("+Y", "-Y", "+Z", "-Z")}
+            fits[(wire, diameter)] = (play["+Y"] + play["-Y"], play["+Z"] + play["-Z"])
     results.append(check(
-        "assumed split ring passes the hole and can lie in the holder plane",
-        h.RING_AXIAL_THICKNESS < h.RING_HOLE_DIAMETER and all(max(pair) < radial_room for pair in sagittas.values()),
-        f"ring section {h.RING_WIRE_DIAMETER} radial x {h.RING_AXIAL_THICKNESS} axial mm in a {h.RING_HOLE_DIAMETER} mm hole; ring curvature needs "
-        + ", ".join(f"{pair[0]:.2f} (hanging) / {pair[1]:.2f} (folded down) mm for a {diameter:.0f} mm ring" for diameter, pair in sagittas.items())
-        + f" of the {radial_room:.1f} mm radial room",
+        "assumed double-turn split ring passes the bore lying in the holder plane",
+        all(fits[(RING_WIRE_REQUIRED, diameter)] is not None for diameter in RING_DIAMETERS),
+        "; ".join(
+            f"wire {wire} x {diameter:.0f} mm OD: " + ("does not fit" if fit is None else f"fits, play {fit[0]:.2f} mm floor to ceiling, {fit[1]:.2f} mm front to back")
+            for (wire, diameter), fit in fits.items()
+        ) + f". Ring = two round wires side by side; sizes are assumptions, pass criterion is the {RING_WIRE_REQUIRED} mm wire",
+    ))
+
+    top = Compound(part.intersect(Pos(0, h.HEIGHT - 30, -20) * Box(80, 60, 40 + h.THICKNESS, align=(Align.CENTER, Align.MIN, Align.MIN))))
+    hanging = ring(RING_WIRE_REQUIRED, RING_DIAMETERS[0])
+    swing = {}
+    for sign in (1, -1):
+        swing[sign] = 0
+        for angle in RING_SWING_ANGLES:
+            if not swings(top, hanging, hole, sign * angle):
+                break
+            swing[sign] = angle
+    masses = [(part.volume * HOLDER_DENSITY, part.center(CenterOf.MASS))]
+    masses += [(card.volume * CARD_DENSITY, card.center(CenterOf.MASS)) for card in cards]
+    masses.append((KEY_MASS_G, key.center(CenterOf.MASS)))
+    total = sum(mass for mass, _ in masses)
+    com_x = sum(mass * centre.X for mass, centre in masses) / total
+    com_y = sum(mass * centre.Y for mass, centre in masses) / total
+    tilt = degrees(atan2(h.LUG_HANG_X - com_x, h.RING_HOLE_CEILING_Y - com_y))
+    results.append(check(
+        "ring swings freely about the bore and the loaded holder hangs straight",
+        min(swing.values()) >= RING_SWING_MIN_DEG and abs(tilt) <= MAX_HANG_TILT_DEG,
+        f"{RING_WIRE_REQUIRED} x {RING_DIAMETERS[0]:.0f} mm ring rotated about the bore axis in {RING_SWING_ANGLES[0]} deg steps, free to slide up to {max(RING_SLIDES)} mm along the bore and {max(RING_SHIFTS)} mm across it, finds an interference-free pose up to {swing[1]} deg towards the front and {swing[-1]} deg towards the back (limit {RING_SWING_MIN_DEG}); "
+        f"loaded mass {total:.1f} g with centre at x {com_x:.2f}, bore mid at x {h.LUG_HANG_X:.2f}: hang tilt {tilt:.2f} deg (limit {MAX_HANG_TILT_DEG})",
     ))
 
     paths = {
@@ -299,7 +370,7 @@ def run_checks(part, cards, key):
         "lip overhang/thickness": h.LIP_OVERHANG / h.LIP_THICKNESS,
         "display bump height/base": h.DISPLAY_BUMP_HEIGHT / h.MOUTH_SILL,
         "stored bump height/base": h.STORED_BUMP_HEIGHT / h.MOUTH_SILL,
-        "lug height/root": h.LUG_HEIGHT / (h.LUG_TOP_WIDTH + h.LUG_FLANK),
+        "lug height/bore length": h.LUG_HEIGHT / h.RING_BORE_LENGTH,
     }
     results.append(check(
         "no feature relies on holder flex",

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from build123d import Compound, Plane
+from build123d import Align, Box, Compound, Plane, Pos
 
 import holder as h
 from cadtools import export_part, render_section, render_views, validity_report
@@ -45,6 +45,9 @@ def main():
         render_section(shape, key_y, RENDER_DIR / f"section_key_seat_xz{name}.png")
     render_section(part, Plane.XY.offset(h.KEY_Z0 + 1.5), RENDER_DIR / "section_key_seat_xy.png")
     render_section(part, ring_y, RENDER_DIR / "section_ring_hole_xz.png")
+    lug_region = Compound(part.intersect(Pos(h.LUG_HANG_X, h.HEIGHT - 6, 0) * Box(36, 20, h.THICKNESS, align=(Align.CENTER, Align.MIN, Align.MIN))))
+    render_section(lug_region, Plane.XY.offset(h.RING_HOLE_Z), RENDER_DIR / "section_lug_xy.png")
+    render_section(lug_region, Plane.YZ.offset(h.LUG_HANG_X), RENDER_DIR / "section_lug_yz.png")
     run_checks(part, cards, key)
 
 
