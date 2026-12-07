@@ -1,4 +1,4 @@
-from math import atan2, cos, degrees, radians, sin
+from math import asin, atan2, cos, degrees, radians, sin
 
 import numpy as np
 from build123d import Align, Axis, Box, CenterOf, Compound, Cylinder, GeomType, Plane, Pos, Torus, section
@@ -212,7 +212,7 @@ def check(label, ok, evidence):
     return bool(ok)
 
 
-def run_checks(part, cards, key):
+def run_checks(part, print_part, cards, key):
     results = []
     stored_inner, stored_outer, displayed = cards
     holder = [part]
@@ -357,7 +357,7 @@ def run_checks(part, cards, key):
         f"{2 * radius - 0.02:.2f} mm probe passes along X (in the holder plane), {2 * radius + 0.1:.2f} mm probe does not, the probe along Z is blocked; "
         f"lug length along the bore axis {{{', '.join(f'{k}: {v:.2f}' for k, v in bore.items())}}} mm, rims chamfered {h.RING_HOLE_EDGE_CHAMFER} mm; "
         f"{side:.2f} mm front and back (limit {MIN_RING_SIDE_MATERIAL}); material above the hole {{{', '.join(f'{k}: {v:.2f}' for k, v in above.items())}}} mm "
-        f"(limit {MIN_RING_MATERIAL_LOAD_PATH} from mid bore towards +X; it tapers along the 45 deg print flank towards the -X rim)",
+        f"(limit {MIN_RING_MATERIAL_LOAD_PATH} from mid bore towards +X; the -X start of the rim is checked separately)",
     ))
 
     fits = {}
@@ -442,6 +442,79 @@ def run_checks(part, cards, key):
         f"all items seat with zero interference, so nothing is preloaded; the largest card bow force ({worst_force:.1f} N) deflects a lip by {lip_deflection * 1000:.1f} um against a card bow of {h.STORED_BUMP_HEIGHT} mm",
     ))
 
+    ceiling_x0 = h.lug_left_x(h.RING_HOLE_CEILING_Y)
+    rim = {}
+    for step in range(1, round((h.LUG_NOSE_X - ceiling_x0) / 0.1)):
+        x = ceiling_x0 + step * 0.1 + 0.003
+        ys = sorted(p.Y for p, _ in lug_only.find_intersection_points(Axis((x, h.RING_HOLE_Y, h.RING_HOLE_Z), (0, 1, 0))) if p.Y > h.RING_HOLE_Y)
+        pairs = [(a, b) for a, b in zip(ys, ys[1:]) if b - a > 1e-6 and solid_fraction(part, x - 0.001, x + 0.001, a, b, h.RING_HOLE_Z - 0.001, h.RING_HOLE_Z + 0.001) > 0.5]
+        if pairs:
+            rim[round(x - ceiling_x0, 1)] = (pairs[0][0] - h.RING_HOLE_CEILING_Y, pairs[0][1] - pairs[0][0])
+    on_ceiling = {x: t for x, (lift, t) in rim.items() if abs(lift) < 1e-3}
+    lifted = {x: t for x, (lift, t) in rim.items() if lift >= 1e-3 and x < h.RING_RIM_START}
+    ring_slope = max(degrees(asin((h.RING_BORE_LENGTH - h.RING_RIM_START) / diameter)) for diameter in RING_DIAMETERS)
+    land = max(on_ceiling) - min(on_ceiling) + 0.1
+    results.append(check(
+        "ring bears only on a rim that starts thick: no feather edge at the bore ceiling",
+        min(on_ceiling.values()) >= h.RING_RIM_START - 0.01 and min(on_ceiling) >= h.RING_RIM_START - 0.05
+        and ring_slope < h.PRINT_OVERHANG_ANGLE_DEG and land >= h.RING_BORE_LENGTH - h.RING_RIM_START - h.RING_HOLE_EDGE_CHAMFER - 0.2,
+        f"sampled every 0.1 mm along the bore at mid thickness: the 4 mm ceiling carries the ring from {min(on_ceiling):.1f} mm behind the -X face for {land:.1f} mm, "
+        f"material above it min {min(on_ceiling.values()):.2f} mm (design start {h.RING_RIM_START}, full {h.RING_HOLE_MATERIAL_ABOVE}); "
+        f"before this fix the rim met the ceiling at 0 mm and reached {h.RING_RIM_START} mm only {h.RING_RIM_START:.1f} mm in. Ahead of the start the rim is relieved clear of the ring under a 45 deg gable roof "
+        f"({len(lifted)} samples, rim {min(lifted.values()):.2f}-{max(lifted.values()):.2f} mm thick, lifted {min(rim[x][0] for x in lifted):.2f}-{max(rim[x][0] for x in lifted):.2f} mm off the ceiling), "
+        f"so the rim grows {2 * LAYER_HEIGHT:.1f} mm per layer instead of {LAYER_HEIGHT:.1f}; a {min(RING_DIAMETERS):.0f} mm ring leaves the ceiling at no more than {ring_slope:.1f} deg, "
+        f"below the {h.PRINT_OVERHANG_ANGLE_DEG:.0f} deg roof, so it bears on the thick start and not on the thin rim",
+    ))
+
+    stops = {}
+    for name, wall, direction, z0, z1, anchors in (
+        ("display low", h.DISPLAY_Y0, 1, h.DISPLAY_Z0, h.DISPLAY_Z1, (h.DISPLAY_Z0 - 0.3, h.DISPLAY_Z1 + 0.3)),
+        ("display high", h.DISPLAY_Y1, -1, h.DISPLAY_Z0, h.DISPLAY_Z1, (h.DISPLAY_Z0 - 0.3, h.DISPLAY_Z1 + 0.3)),
+        ("stored low", h.STORED_Y0, 1, h.STORED_Z0, h.STORED_Z1, (h.STORED_Z0 - 0.3, h.STORED_Z1 + 0.3)),
+        ("stored high", h.STORED_Y1, -1, h.STORED_Z0, h.STORED_Z1, (h.STORED_Z0 - 0.3, h.STORED_Z1 + 0.3)),
+    ):
+        inner = wall + direction * (h.LIP_OVERHANG + h.LIP_CORNER_GUSSET)
+        knee = wall + direction * h.END_STOP_GUSSET
+        flat = sorted((knee + direction * 0.02, inner - direction * 0.02))
+        corner = sorted((wall, knee))
+        stops[name] = {
+            "flat mm2": sum(f.area for f in part.faces() if f.geom_type == GeomType.PLANE and abs(f.center().X - h.STOP_X) < 1e-6 and abs(f.normal_at().X) > 0.99
+                            and z0 - 1e-6 <= f.center().Z <= z1 + 1e-6 and min(wall, inner) <= f.center().Y <= max(wall, inner)),
+            "before mm2": (h.LIP_OVERHANG + h.LIP_CORNER_GUSSET) * (z1 - z0),
+            "span": z1 - z0,
+            "stop face clear": solid_fraction(part, h.STOP_X - 0.05, h.STOP_X - 0.001, *flat, z0 + 0.01, z1 - 0.01),
+            "stop solid": solid_fraction(part, h.STOP_X + 0.001, h.X_MAX - 0.001, *flat, z0 + 0.01, z1 - 0.01),
+            "anchors below": min(solid_fraction(part, h.STOP_X - 0.25, h.STOP_X - 0.05, *sorted((knee, inner - direction * 0.3)), z - 0.05, z + 0.05) for z in anchors),
+            "gusset": interference_volume(part, h.box(h.STOP_X - h.END_STOP_GUSSET, h.STOP_X, *corner, z0, z1)) / (h.END_STOP_GUSSET**2 / 2 * (z1 - z0)),
+        }
+    card_gap = min(displayed.distance_to(Compound(part.intersect(h.box(h.STOP_X - h.END_STOP_GUSSET - 0.01, h.STOP_X - 0.001, y0, y1, h.DISPLAY_Z0, h.DISPLAY_Z1))))
+                   for y0, y1 in ((h.DISPLAY_Y0 + 0.001, h.DISPLAY_Y0 + h.END_STOP_GUSSET), (h.DISPLAY_Y1 - h.END_STOP_GUSSET, h.DISPLAY_Y1 - 0.001)))
+    results.append(check(
+        "end-stop undersides: 45 deg corner gusset plus a short bridge anchored on both sides, flat stop faces unchanged",
+        all(abs(v["gusset"] - 1) < 1e-3 and v["stop face clear"] < 1e-6 and abs(v["stop solid"] - 1) < 1e-6 and abs(v["anchors below"] - 1) < 1e-6
+            and abs(v["flat mm2"] - (h.LIP_OVERHANG + h.LIP_CORNER_GUSSET - h.END_STOP_GUSSET) * v["span"]) < 1e-3 for v in stops.values())
+        and card_gap >= h.CARD_CLEARANCE_EDGE - 0.05,
+        "; ".join(f"{k}: flat underside {v['before mm2']:.2f} -> {v['flat mm2']:.2f} mm2, every bridge line {v['span']:.2f} mm long between lip and divider, both present in the layer below" for k, v in stops.items())
+        + f"; the first {h.END_STOP_GUSSET} mm from each side wall now grows at 45 deg from that wall inside the card's {h.CARD_CORNER_RADIUS} mm corner radius (nearest card surface {card_gap:.2f} mm away); "
+        f"the stop face at x {h.STOP_X:.2f} is empty in front and solid behind from the gusset to the stop's inner edge",
+    ))
+
+    tie = h.bed_tie()
+    beds = {name: [f.area for f in section(shape, section_by=Plane.YZ.offset(h.X_MIN + LAYER_HEIGHT / 2)).faces()] for name, shape in (("functional", part), ("print", print_part))}
+    restored = print_part.volume - (tie.volume - interference_volume(part, tie)) - part.volume
+    extra = part.volume - interference_volume(print_part, part)
+    necks = [f.area for f in section(Compound(print_part.intersect(tie)), section_by=Plane.XZ.offset(-(h.SCALLOP_Y + sign * (h.THUMB_NOTCH_DEPTH - h.BED_TIE_THICKNESS / 2)))).faces() for sign in (-1, 1)]
+    print_support = layer_support(print_part)
+    box_a, box_b = part.bounding_box(), print_part.bounding_box()
+    results.append(check(
+        "print variant joins the bed contact with a removable tie; removing it gives the functional part",
+        len(beds["functional"]) == 2 and len(beds["print"]) == 1 and abs(restored) < 1e-3 and abs(extra) < 1e-3 and not print_support["islands"]
+        and max(necks) <= 1.5 and (box_a.min - box_b.min).length < 1e-6 and (box_a.max - box_b.max).length < 1e-6,
+        f"first-layer patches functional {[round(a) for a in beds['functional']]} mm2, print {[round(a) for a in beds['print']]} mm2; the tie is a {h.BED_TIE_THICKNESS} mm bed-side pad across the thumb notch, "
+        f"inside the part envelope, touching nothing but the two notch flanks: {len(necks)} necks of {[round(a, 2) for a in necks]} mm2 (divider thickness {h.DIVIDER:.2f} mm); "
+        f"cut both necks flush with the notch flanks and lift the pad out. Print minus tie differs from the functional part by {restored:.4f} mm3; {len(print_support['islands'])} mid-air regions",
+    ))
+
     support = layer_support(part)
     mouths = {
         name: opening(part, h.X_MIN + 0.01, centre, z)
@@ -466,4 +539,4 @@ def run_checks(part, cards, key):
 
 
 if __name__ == "__main__":
-    run_checks(h.build_holder(), h.seated_cards(), h.seated_key())
+    run_checks(h.build_holder(), h.build_print_holder(), h.seated_cards(), h.seated_key())

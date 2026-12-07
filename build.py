@@ -15,6 +15,10 @@ COLOURS = {
 VIEWS = ("top", "isometric", "front", "side")
 
 
+def displayed_corner(card):
+    return Compound(card.intersect(h.box(h.STOP_X - 10, h.X_MAX, 0, h.DISPLAY_Y0 + 12, 0, h.THICKNESS)))
+
+
 def main():
     for stale in RENDER_DIR.glob("*.png"):
         stale.unlink()
@@ -23,7 +27,13 @@ def main():
     key = h.seated_key()
     report = validity_report(part)
     assert report["is_valid"] and report["solid_count"] == 1, report
+    print_part = h.build_print_holder()
+    report = validity_report(print_part)
+    assert report["is_valid"] and report["solid_count"] == 1, report
+    for stale in PRINT_DIR.glob("*"):
+        stale.unlink()
     export_part(part, PRINT_DIR, "badge_holder")
+    export_part(print_part, PRINT_DIR, "badge_holder_print_tied")
 
     scene = {"holder": part, "stored card (inner)": cards[0], "stored card (outer)": cards[1], "displayed card": cards[2], "YubiKey": key}
     flip = Plane.XY
@@ -48,7 +58,14 @@ def main():
     lug_region = Compound(part.intersect(Pos(h.LUG_HANG_X, h.HEIGHT - 6, 0) * Box(36, 20, h.THICKNESS, align=(Align.CENTER, Align.MIN, Align.MIN))))
     render_section(lug_region, Plane.XY.offset(h.RING_HOLE_Z), RENDER_DIR / "section_lug_xy.png")
     render_section(lug_region, Plane.YZ.offset(h.LUG_HANG_X), RENDER_DIR / "section_lug_yz.png")
-    run_checks(part, cards, key)
+    stop_corner = Compound(part.intersect(h.box(h.STOP_X - 10, h.X_MAX, 0, h.DISPLAY_Y0 + 12, 0, h.THICKNESS)))
+    render_section(stop_corner, Plane.XY.offset((h.DISPLAY_Z0 + h.DISPLAY_Z1) / 2), RENDER_DIR / "section_end_stop_xy.png")
+    render_section(stop_corner + displayed_corner(cards[2]), Plane.XY.offset((h.DISPLAY_Z0 + h.DISPLAY_Z1) / 2 - 0.1), RENDER_DIR / "section_end_stop_xy_loaded.png")
+    render_views(print_part, RENDER_DIR, "print_tied", views=("top", "isometric"), svg=False)
+    notch = h.box(h.X_MIN, h.X_MIN + 18, h.SCALLOP_Y - 18, h.SCALLOP_Y + 18, 0, h.THICKNESS)
+    render_section(Compound(print_part.intersect(notch)), Plane.XY.offset((h.STORED_Z1 + h.DISPLAY_Z0) / 2), RENDER_DIR / "section_bed_tie_xy.png")
+    render_section(Compound(print_part.intersect(notch)), Plane.YZ.offset(h.X_MIN + h.BED_TIE_THICKNESS / 2), RENDER_DIR / "section_bed_tie_yz.png")
+    run_checks(part, print_part, cards, key)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 from math import radians, tan
 
-from build123d import Align, Axis, Box, Cylinder, GeomType, Part, Polygon, Pos, chamfer, extrude
+from build123d import Align, Axis, Box, Cylinder, GeomType, Part, Plane, Polygon, Pos, chamfer, extrude
 
 import reference as ref
 
@@ -30,6 +30,7 @@ LIP_THICKNESS = 1.2
 LIP_OVERHANG = 1.5
 LIP_CORNER_GUSSET = 3.0
 END_STOP_WALL = 1.6
+END_STOP_GUSSET = 2.0
 BOTTOM_WALL = 1.6
 FOOTER_DIVIDER_WALL = 1.2
 TOP_WALL = 2.4
@@ -54,10 +55,13 @@ RING_HOLE_ABOVE_BODY = 1.5
 RING_HOLE_EDGE_CHAMFER = 0.5
 LUG_LEAN_ABOVE_HOLE = 1.0
 LUG_HANG_X = -0.4
+RING_RIM_START = 2.0
 PRINT_OVERHANG_ANGLE_DEG = 45.0
 
 EDGE_CHAMFER = 2.0
 BED_EDGE_CHAMFER = 0.5
+BED_TIE_THICKNESS = 0.8
+BED_TIE_INSET = 1.0
 
 STORED_Z0 = LIP_THICKNESS
 STORED_Z1 = STORED_Z0 + STORED_CARD_COUNT * CARD_THICKNESS + CARD_CLEARANCE_Z
@@ -97,6 +101,7 @@ RING_HOLE_CEILING_Y = RING_HOLE_Y + RING_HOLE_DIAMETER / 2
 LUG_X0 = LUG_HANG_X - RING_BORE_LENGTH / 2 - (RING_HOLE_CEILING_Y - HEIGHT) * LUG_LEAN
 LUG_NOSE_X = LUG_X0 + RING_BORE_LENGTH + (RING_HOLE_CEILING_Y + LUG_LEAN_ABOVE_HOLE - HEIGHT) * LUG_LEAN
 LUG_TOP_WIDTH = LUG_NOSE_X - LUG_X0 - LUG_HEIGHT * LUG_LEAN
+RING_RIM_START_X = LUG_X0 + (RING_HOLE_CEILING_Y - HEIGHT) * LUG_LEAN + RING_RIM_START
 RING_HOLE_SIDE_MATERIAL = (THICKNESS - RING_HOLE_DIAMETER) / 2
 
 BUMP_EXIT_RUN_PER_HEIGHT = 1 / tan(radians(BUMP_EXIT_ANGLE_DEG))
@@ -129,7 +134,8 @@ def lip(wall_y, direction, free_length, z0, z1):
 
 def end_stop(wall_y, direction, z0, z1):
     corner = wall_y + direction * (LIP_OVERHANG + LIP_CORNER_GUSSET)
-    return box(STOP_X, X_MAX, min(wall_y, corner), max(wall_y, corner), z0, z1)
+    gusset = prism([(STOP_X, wall_y), (STOP_X - END_STOP_GUSSET, wall_y), (STOP_X, wall_y + direction * END_STOP_GUSSET)], z0, z1)
+    return box(STOP_X, X_MAX, min(wall_y, corner), max(wall_y, corner), z0, z1) + gusset
 
 
 def xz_prism(points, y0, y1):
@@ -210,6 +216,22 @@ def with_ring_hole(body):
     return chamfer(rims, RING_HOLE_EDGE_CHAMFER)
 
 
+def ring_rim_relief():
+    r = RING_HOLE_DIAMETER / 2
+    reach = 2 * RING_RIM_START
+    gable = Plane.YZ.offset(RING_RIM_START_X) * Polygon((RING_HOLE_Y, RING_HOLE_Z - r), (RING_HOLE_Y + r, RING_HOLE_Z), (RING_HOLE_Y, RING_HOLE_Z + r), align=None)
+    sweep = extrude(gable, amount=reach * 2**0.5, dir=(-1, 1, 0))
+    web = [(RING_RIM_START_X, RING_HOLE_Y), (RING_RIM_START_X - reach, RING_HOLE_Y + reach), (RING_RIM_START_X - reach, RING_HOLE_Y)]
+    return sweep + prism(web, RING_HOLE_Z - r, RING_HOLE_Z + r)
+
+
+def bed_tie():
+    d = THUMB_NOTCH_DEPTH
+    x1 = X_MIN + BED_TIE_THICKNESS
+    pad = box(X_MIN, x1, SCALLOP_Y - d + BED_TIE_INSET, SCALLOP_Y + d - BED_TIE_INSET, 0, THICKNESS)
+    return pad + box(X_MIN, x1, SCALLOP_Y - d, SCALLOP_Y + d, STORED_Z1, DISPLAY_Z0)
+
+
 def thumb_notch():
     d = THUMB_NOTCH_DEPTH
     return prism([(X_MIN, SCALLOP_Y - d), (X_MIN + d, SCALLOP_Y), (X_MIN, SCALLOP_Y + d)], STORED_Z1, DISPLAY_Z0)
@@ -243,7 +265,11 @@ def build_holder() -> Part:
     body -= mouth_reliefs()
     body -= key_push_hole()
     body -= thumb_notch()
-    return with_ring_hole(body)
+    return with_ring_hole(body) - ring_rim_relief()
+
+
+def build_print_holder() -> Part:
+    return build_holder() + bed_tie()
 
 
 def portrait_card() -> Part:
